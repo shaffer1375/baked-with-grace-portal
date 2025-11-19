@@ -1,280 +1,272 @@
 // app/admin/orders/page.tsx
-'use client';
-
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import AdminNav from '../AdminNav'; // keep using your existing admin top nav if you like
+
+export const revalidate = 0; // always fetch fresh data
 
 type OrderRow = {
   id: string;
   customer_name: string | null;
-  event_type: string | null;
-  status: string | null;
+  customer_email?: string | null;
+  due_date: string | null;
+  product_name: string | null;
+  product_type: string | null;
   payment_status: string | null;
-  due_date: string | null; // ISO date
-  total_price: number | null;
-  delivery_option: string | null;
-  created_at: string | null;
+  status: string | null;
 };
 
-type Filter = 'all' | 'upcoming' | 'past';
+async function getOrders(): Promise<OrderRow[]> {
+  const { data, error } = await supabase
+    .from('orders')
+    .select(
+      'id, customer_name, customer_email, due_date, product_name, product_type, payment_status, status'
+    )
+    .order('due_date', { ascending: true });
 
-function formatDate(dateStr: string | null) {
-  if (!dateStr) return '—';
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString('en-US', {
-    year: 'numeric',
+  if (error) {
+    console.error('Error loading orders:', error);
+    return [];
+  }
+
+  return data ?? [];
+}
+
+function formatDueDate(due: string | null): string {
+  if (!due) return 'No date set';
+
+  const date = new Date(due);
+  if (Number.isNaN(date.getTime())) return 'No date set';
+
+  const opts: Intl.DateTimeFormatOptions = {
+    weekday: 'short',
     month: 'short',
     day: 'numeric',
-  });
+  };
+
+  return new Intl.DateTimeFormat('en-US', opts).format(date);
 }
 
-function formatMoney(amount: number | null) {
-  if (amount == null) return 'Quote';
-  return `$${amount.toFixed(2)}`;
-}
-
-function filterOrders(orders: OrderRow[], filter: Filter): OrderRow[] {
-  if (filter === 'all') return orders;
-
+function isUpcoming(due: string | null): boolean {
+  if (!due) return false;
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  return orders.filter((o) => {
-    if (!o.due_date) return false;
-    const d = new Date(o.due_date);
-    if (Number.isNaN(d.getTime())) return false;
-
-    d.setHours(0, 0, 0, 0);
-
-    if (filter === 'upcoming') {
-      return d >= today;
-    } else {
-      // past
-      return d < today;
-    }
-  });
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const d = new Date(due);
+  if (Number.isNaN(d.getTime())) return false;
+  return d >= todayStart;
 }
 
-export default function AdminOrdersPage() {
-  const [orders, setOrders] = useState<OrderRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>('all');
+function paymentLabel(order: OrderRow): string {
+  const value = (order.payment_status || order.status || '').toLowerCase();
 
-  useEffect(() => {
-    const fetchOrders = async () => {
-      setLoading(true);
-      setErrorMsg(null);
+  if (value === 'paid' || value === 'complete' || value === 'completed') return 'paid';
+  if (value === 'deposit' || value === 'partial') return 'deposit';
+  if (value === 'cancelled' || value === 'canceled') return 'cancelled';
 
-      const { data, error } = await supabase
-        .from('orders')
-        .select(
-          'id, customer_name, event_type, status, payment_status, due_date, total_price, delivery_option, created_at'
-        )
-        .order('due_date', { ascending: true });
+  return 'unpaid';
+}
 
-      if (error) {
-        console.error('Error fetching orders:', error);
-        setErrorMsg('Could not load orders.');
-        setOrders([]);
-      } else {
-        setOrders((data || []) as OrderRow[]);
-      }
+function paymentClass(label: string): string {
+  switch (label) {
+    case 'paid':
+      return 'text-emerald-500';
+    case 'deposit':
+      return 'text-amber-500';
+    case 'cancelled':
+      return 'text-rose-500';
+    default:
+      return 'text-gray-500';
+  }
+}
 
-      setLoading(false);
-    };
+export default async function AdminOrdersPage() {
+  const orders = await getOrders();
 
-    fetchOrders();
-  }, []);
+  if (!orders) return notFound();
 
-  const filteredOrders = filterOrders(orders, filter);
-
-  const totalOrders = orders.length;
-  const quoteCount = orders.filter(
-    (o) => (o.status || '').toLowerCase() === 'quote'
-  ).length;
-  const pendingPaymentCount = orders.filter(
-    (o) => (o.payment_status || '').toLowerCase() === 'pending'
-  ).length;
-
-  const labelForFilter =
-    filter === 'all'
-      ? 'All orders'
-      : filter === 'upcoming'
-      ? 'Upcoming orders'
-      : 'Past orders';
+  const upcomingOrders = orders.filter((o) => isUpcoming(o.due_date));
+  const pastOrders = orders.filter((o) => !isUpcoming(o.due_date));
 
   return (
-    <main className="max-w-6xl mx-auto px-4 py-10">
-      <h1 className="text-3xl font-semibold mb-6">Orders Dashboard</h1>
+    <main className="min-h-screen bg-white text-slate-900 pb-16">
+      {/* Optional existing admin nav at very top */}
+      <AdminNav />
 
-      {/* Summary cards */}
-      <div className="grid gap-4 md:grid-cols-3 mb-6">
-        <div className="border rounded-lg p-4 bg-black/10">
-          <p className="text-xs uppercase text-gray-400 mb-1">Total Orders</p>
-          <p className="text-2xl font-semibold">{totalOrders}</p>
+      {/* App style header */}
+      <header className="px-4 pt-4 pb-3 border-b border-slate-200 bg-white sticky top-0 z-20">
+        <div className="flex items-center gap-3 mb-4">
+          {/* Round logo placeholder */}
+          <div className="w-11 h-11 rounded-full bg-pink-100 border border-pink-200 flex items-center justify-center text-[10px] font-semibold text-pink-700 uppercase tracking-wide">
+            BG
+          </div>
+
+          <div className="flex-1 flex gap-2">
+            <Link
+              href="/"
+              className="flex-1 inline-flex items-center justify-center rounded-full border border-sky-400 text-sky-700 font-semibold text-xs py-2 px-3 bg-sky-50"
+            >
+              My Baked with Grace Link
+            </Link>
+
+            <Link
+              href="/order"
+              className="inline-flex items-center justify-center rounded-full bg-sky-500 text-white font-semibold text-xs py-2 px-4 shadow-md"
+            >
+              Create Order
+            </Link>
+          </div>
         </div>
-        <div className="border rounded-lg p-4 bg-black/10">
-          <p className="text-xs uppercase text-gray-400 mb-1">
-            Quotes / Inquiries
+
+        {/* "Upcoming orders" row with simple view toggle icons */}
+        <div className="flex items-center justify-between">
+          <h1 className="text-lg font-semibold">Upcoming Orders</h1>
+          <div className="flex items-center gap-3 text-sky-500">
+            {/* Calendar icon style stub */}
+            <button
+              type="button"
+              className="w-8 h-8 rounded-full border border-sky-200 flex items-center justify-center text-lg"
+              aria-label="Calendar view (future)"
+            >
+              📅
+            </button>
+            {/* List icon style stub */}
+            <button
+              type="button"
+              className="w-8 h-8 rounded-full border border-sky-200 flex items-center justify-center text-lg bg-sky-50"
+              aria-label="List view"
+            >
+              ☰
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Upcoming orders list */}
+      <section className="pt-2">
+        {upcomingOrders.length === 0 ? (
+          <p className="px-4 py-6 text-sm text-slate-500">
+            You do not have any upcoming orders yet. New inquiries will appear here after you
+            approve them.
           </p>
-          <p className="text-2xl font-semibold">{quoteCount}</p>
-        </div>
-        <div className="border rounded-lg p-4 bg-black/10">
-          <p className="text-xs uppercase text-gray-400 mb-1">
-            Pending Payment
-          </p>
-          <p className="text-2xl font-semibold">{pendingPaymentCount}</p>
-        </div>
-      </div>
-
-      {/* Filter buttons */}
-      <div className="flex items-center gap-2 mb-4 text-sm">
-        <span className="text-gray-400">Filter:</span>
-        <button
-          type="button"
-          onClick={() => setFilter('all')}
-          className={`px-3 py-1 rounded-full border ${
-            filter === 'all'
-              ? 'bg-white text-black border-white'
-              : 'border-gray-600 text-gray-200'
-          }`}
-        >
-          All
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilter('upcoming')}
-          className={`px-3 py-1 rounded-full border ${
-            filter === 'upcoming'
-              ? 'bg-white text-black border-white'
-              : 'border-gray-600 text-gray-200'
-          }`}
-        >
-          Upcoming
-        </button>
-        <button
-          type="button"
-          onClick={() => setFilter('past')}
-          className={`px-3 py-1 rounded-full border ${
-            filter === 'past'
-              ? 'bg-white text-black border-white'
-              : 'border-gray-600 text-gray-200'
-          }`}
-        >
-          Past
-        </button>
-      </div>
-
-      <p className="text-xs text-gray-400 mb-4">
-        Showing:{' '}
-        <span className="font-medium text-gray-200">{labelForFilter}</span> (
-        {filteredOrders.length} of {orders.length})
-      </p>
-
-      {errorMsg && (
-        <p className="text-sm text-red-500 mb-4">{errorMsg}</p>
-      )}
-
-      {/* Orders table */}
-      {loading ? (
-        <p className="text-sm text-gray-500">Loading orders…</p>
-      ) : filteredOrders.length === 0 ? (
-        <p className="text-sm text-gray-500">
-          No orders match this filter. Try another filter or submit a test
-          order.
-        </p>
-      ) : (
-        <div className="overflow-x-auto border rounded-lg bg-black/10">
-          <table className="min-w-full text-sm">
-            <thead className="bg-black/40">
-              <tr>
-                <th className="px-3 py-2 text-left font-medium">Event Date</th>
-                <th className="px-3 py-2 text-left font-medium">Customer</th>
-                <th className="px-3 py-2 text-left font-medium">Event</th>
-                <th className="px-3 py-2 text-left font-medium">Delivery</th>
-                <th className="px-3 py-2 text-left font-medium">Status</th>
-                <th className="px-3 py-2 text-left font-medium">Payment</th>
-                <th className="px-3 py-2 text-right font-medium">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredOrders.map((order) => {
-                const status = (order.status || 'quote').toLowerCase();
-                const payment = (order.payment_status || 'pending').toLowerCase();
-
-                return (
-                  <tr
-                    key={order.id}
-                    className="border-t border-gray-700 hover:bg-white/5"
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {upcomingOrders.map((order) => {
+              const label = paymentLabel(order);
+              return (
+                <li key={order.id} className="bg-white">
+                  <Link
+                    href={`/admin/orders/${order.id}`}
+                    className="block px-4 py-3 active:bg-slate-50"
                   >
-                    <td className="px-3 py-2 align-top whitespace-nowrap">
-                      <Link
-                        href={`/admin/orders/${order.id}`}
-                        className="block w-full h-full"
-                      >
-                        {formatDate(order.due_date)}
-                      </Link>
-                    </td>
-                    <td className="px-3 py-2 align-top">
-                      <Link
-                        href={`/admin/orders/${order.id}`}
-                        className="block w-full h-full"
-                      >
-                        <div className="font-medium">
-                          {order.customer_name || 'Unknown'}
-                        </div>
-                        <div className="text-xs text-gray-500">
-                          {formatDate(order.created_at)} • #
-                          {order.id.slice(0, 8)}
-                        </div>
-                      </Link>
-                    </td>
-                    <td className="px-3 py-2 align-top">
-                      {order.event_type || '—'}
-                    </td>
-                    <td className="px-3 py-2 align-top">
-                      {(order.delivery_option || 'pickup').toUpperCase()}
-                    </td>
-                    <td className="px-3 py-2 align-top">
+                    <p className="text-base font-semibold">
+                      {order.customer_name || 'Unknown client'}
+                    </p>
+
+                    <p className="mt-1 text-[13px] text-slate-600">
+                      <span className="font-semibold">Order Due: </span>
+                      {formatDueDate(order.due_date)}
+                    </p>
+
+                    <p className="mt-1 text-sm text-slate-700">
+                      {order.product_name || order.product_type || 'Custom desserts'}
+                    </p>
+
+                    <p
+                      className={`mt-1 text-sm font-semibold text-right ${paymentClass(
+                        label
+                      )}`}
+                    >
+                      {label}
+                    </p>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* Optional: quick past orders summary, simple text for now */}
+      {pastOrders.length > 0 && (
+        <section className="mt-6 border-t border-slate-200 pt-3">
+          <h2 className="px-4 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+            Past Orders
+          </h2>
+          <p className="px-4 pb-2 text-[11px] text-slate-500">
+            You can still tap into a past order to check details or duplicate it for a new event.
+          </p>
+
+          <ul className="divide-y divide-slate-100">
+            {pastOrders.slice(0, 5).map((order) => {
+              const label = paymentLabel(order);
+              return (
+                <li key={order.id}>
+                  <Link
+                    href={`/admin/orders/${order.id}`}
+                    className="block px-4 py-2.5 active:bg-slate-50"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-semibold">
+                          {order.customer_name || 'Unknown client'}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {formatDueDate(order.due_date)}
+                        </p>
+                      </div>
                       <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs capitalize ${
-                          status === 'quote'
-                            ? 'bg-yellow-500/20 text-yellow-300'
-                            : status === 'confirmed'
-                            ? 'bg-green-500/20 text-green-300'
-                            : 'bg-gray-500/20 text-gray-200'
-                        }`}
+                        className={`text-[11px] font-semibold ${paymentClass(
+                          label
+                        )}`}
                       >
-                        {status}
+                        {label}
                       </span>
-                    </td>
-                    <td className="px-3 py-2 align-top">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs capitalize ${
-                          payment === 'paid'
-                            ? 'bg-green-500/20 text-green-300'
-                            : payment === 'pending'
-                            ? 'bg-orange-500/20 text-orange-300'
-                            : 'bg-gray-500/20 text-gray-200'
-                        }`}
-                      >
-                        {payment}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 align-top text-right whitespace-nowrap">
-                      {formatMoney(order.total_price)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
+
+      {/* Bottom tab bar (visual only for now) */}
+      <nav className="fixed bottom-0 inset-x-0 border-t border-slate-200 bg-white/95 backdrop-blur-sm">
+        <div className="flex justify-around py-1.5 text-[11px]">
+          <Link href="/admin/orders" className="flex flex-col items-center text-sky-600">
+            <span className="text-lg leading-none">📆</span>
+            <span className="mt-0.5 font-semibold">Schedule</span>
+          </Link>
+
+          <button
+            type="button"
+            className="flex flex-col items-center text-slate-500"
+            aria-disabled="true"
+          >
+            <span className="text-lg leading-none">🧾</span>
+            <span className="mt-0.5">Orders</span>
+          </button>
+
+          <button
+            type="button"
+            className="flex flex-col items-center text-slate-500"
+            aria-disabled="true"
+          >
+            <span className="text-lg leading-none">💬</span>
+            <span className="mt-0.5">Messages</span>
+          </button>
+
+          <button
+            type="button"
+            className="flex flex-col items-center text-slate-500"
+            aria-disabled="true"
+          >
+            <span className="text-lg leading-none">👤</span>
+            <span className="mt-0.5">Account</span>
+          </button>
+        </div>
+      </nav>
     </main>
   );
 }
-

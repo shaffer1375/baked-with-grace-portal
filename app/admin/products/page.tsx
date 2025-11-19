@@ -1,180 +1,151 @@
-'use client';
+// app/admin/products/page.tsx
+"use client";
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { supabase } from '@/lib/supabaseClient';
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { supabase } from "@/lib/supabaseClient";
+import AdminNav from "../AdminNav";
 
 type Product = {
   id: string;
   name: string;
-  slug: string | null;
-  description: string | null;
   category: string | null;
   base_price: number | null;
-  is_active: boolean | null;
-  image_url: string | null;
-  created_at?: string | null;
+  is_active: boolean;
 };
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
-
-  async function loadProducts() {
-    setLoading(true);
-    setErrorMsg(null);
-
-    const { data, error } = await supabase
-      .from('products')
-      .select(
-        'id, name, slug, description, category, base_price, is_active, image_url, created_at'
-      )
-      .order('category', { ascending: true })
-      .order('name', { ascending: true });
-
-    if (error) {
-      console.error('Error loading products:', error);
-      setErrorMsg('Could not load products.');
-      setProducts([]);
-    } else {
-      setProducts((data || []) as Product[]);
-    }
-
-    setLoading(false);
-  }
 
   useEffect(() => {
+    const loadProducts = async () => {
+      setLoading(true);
+      setErrorMsg(null);
+
+      const { data, error } = await supabase
+        .from("products")
+        .select("*")
+        .order("name", { ascending: true });
+
+      if (error) {
+        console.error("Error loading products:", error);
+        setErrorMsg("We couldn’t load products. Please try again.");
+        setProducts([]);
+      } else {
+        setProducts((data as Product[]) || []);
+      }
+
+      setLoading(false);
+    };
+
     loadProducts();
   }, []);
 
-  async function toggleActive(product: Product) {
-    const newValue = !product.is_active;
-    setTogglingId(product.id);
-    setErrorMsg(null);
-
-    const { error } = await supabase
-      .from('products')
-      .update({ is_active: newValue })
-      .eq('id', product.id);
-
-    if (error) {
-      console.error('Error updating product:', error);
-      setErrorMsg('Failed to update product status.');
-    } else {
-      setProducts((prev) =>
-        prev.map((p) =>
-          p.id === product.id ? { ...p, is_active: newValue } : p
-        )
-      );
-    }
-
-    setTogglingId(null);
-  }
-
   return (
-    <main className="max-w-6xl mx-auto px-4 py-10 text-gray-100">
-      <div className="flex items-center justify-between mb-6 gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold mb-1">Product Library</h1>
-          <p className="text-xs text-gray-400">
-            Manage your menu items, categories, and availability without leaving
-            your site.
-          </p>
-        </div>
-        <Link
-          href="/admin/products/new"
-          className="inline-flex items-center gap-2 rounded-full bg-pink-200 text-black px-4 py-2 text-sm font-semibold shadow-md shadow-pink-500/30 hover:bg-pink-100 transition-colors"
-        >
-          + Add new product
-        </Link>
-      </div>
+    <main className="min-h-screen bg-gradient-to-b from-black via-[#1a0f14] to-black text-gray-100">
+      <AdminNav />
 
-      {errorMsg && (
-        <p className="mb-4 text-sm text-red-400 bg-red-500/10 border border-red-500/40 rounded-lg px-3 py-2">
-          {errorMsg}
-        </p>
-      )}
+      <div className="max-w-6xl mx-auto px-4 py-10">
+        {/* Header */}
+        <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-10">
+          <div>
+            <p className="text-[11px] tracking-[0.3em] uppercase text-pink-200/70 mb-1">
+              Products
+            </p>
+            <h1 className="text-3xl font-semibold mb-1">All products</h1>
+            <p className="text-xs text-gray-400">
+              Manage items that appear on your ordering menu.
+            </p>
+          </div>
 
-      {loading ? (
-        <p className="text-sm text-gray-400">Loading products…</p>
-      ) : products.length === 0 ? (
-        <p className="text-sm text-gray-400">
-          No products yet. Click &ldquo;Add new product&rdquo; to create your
-          first menu item.
-        </p>
-      ) : (
-        <div className="overflow-x-auto border border-pink-100/20 rounded-2xl bg-black/30">
-          <table className="min-w-full text-sm">
-            <thead className="bg-black/40">
-              <tr>
-                <th className="px-3 py-2 text-left font-medium">Name</th>
-                <th className="px-3 py-2 text-left font-medium">Category</th>
-                <th className="px-3 py-2 text-left font-medium">Base price</th>
-                <th className="px-3 py-2 text-left font-medium">Slug</th>
-                <th className="px-3 py-2 text-center font-medium">Active</th>
-                <th className="px-3 py-2 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((product) => {
-                const isActive = product.is_active ?? true;
-                return (
+          <Link
+            href="/admin/products/new"
+            className="inline-flex items-center gap-1 rounded-full bg-pink-200 text-black px-5 py-2 text-sm font-semibold shadow-md shadow-pink-500/30 hover:bg-pink-100 transition-colors"
+          >
+            + Add Product
+          </Link>
+        </header>
+
+        {/* Error message */}
+        {errorMsg && (
+          <div className="mb-4 rounded-xl border border-red-400/60 bg-red-500/10 px-3 py-2 text-sm text-red-200">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Loading state */}
+        {loading ? (
+          <div className="text-center py-16 border border-pink-100/15 rounded-2xl bg-black/30">
+            <p className="text-gray-300 text-sm">Loading products…</p>
+          </div>
+        ) : products.length === 0 ? (
+          <div className="text-center py-16 border border-pink-100/15 rounded-2xl bg-black/30">
+            <p className="text-gray-300 text-sm">No products yet.</p>
+            <Link
+              href="/admin/products/new"
+              className="mt-3 inline-block text-pink-200 hover:text-pink-100 text-sm underline"
+            >
+              Create your first one
+            </Link>
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-2xl border border-pink-100/15 bg-black/20 backdrop-blur-sm">
+            <table className="w-full text-sm border-collapse">
+              <thead className="bg-black/30 text-gray-300">
+                <tr className="border-b border-pink-100/10">
+                  <th className="py-3 px-4 text-left font-medium">Name</th>
+                  <th className="py-3 px-4 text-left font-medium">Category</th>
+                  <th className="py-3 px-4 text-center font-medium">Price</th>
+                  <th className="py-3 px-4 text-center font-medium">Status</th>
+                  <th className="py-3 px-4 text-right font-medium">Actions</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {products.map((p) => (
                   <tr
-                    key={product.id}
-                    className="border-t border-gray-800 hover:bg-white/5"
+                    key={p.id}
+                    className="border-b border-pink-100/10 hover:bg-black/30 transition-colors"
                   >
-                    <td className="px-3 py-2 align-top">
-                      <div className="font-medium">{product.name}</div>
-                      <div className="text-[11px] text-gray-400 line-clamp-1">
-                        {product.description || 'No description'}
-                      </div>
+                    <td className="py-3 px-4 font-medium text-pink-100">
+                      {p.name}
                     </td>
-                    <td className="px-3 py-2 align-top whitespace-nowrap">
-                      {product.category || 'Uncategorized'}
+                    <td className="py-3 px-4 text-gray-300">
+                      {p.category || "--"}
                     </td>
-                    <td className="px-3 py-2 align-top whitespace-nowrap">
-                      {product.base_price != null
-                        ? `$${product.base_price.toFixed(2)}`
-                        : 'Set price'}
+                    <td className="py-3 px-4 text-center text-gray-300">
+                      {p.base_price !== null
+                        ? `$${p.base_price.toFixed(2)}`
+                        : "--"}
                     </td>
-                    <td className="px-3 py-2 align-top text-xs text-gray-400">
-                      {product.slug || '—'}
+                    <td className="py-3 px-4 text-center">
+                      {p.is_active ? (
+                        <span className="text-emerald-300 text-xs font-semibold">
+                          Active
+                        </span>
+                      ) : (
+                        <span className="text-gray-400 text-xs font-semibold">
+                          Draft
+                        </span>
+                      )}
                     </td>
-                    <td className="px-3 py-2 align-top text-center">
-                      <button
-                        type="button"
-                        onClick={() => toggleActive(product)}
-                        disabled={togglingId === product.id}
-                        className={`inline-flex items-center justify-center rounded-full px-3 py-1 text-xs font-medium border ${
-                          isActive
-                            ? 'bg-emerald-400/15 text-emerald-200 border-emerald-300/60'
-                            : 'bg-gray-500/10 text-gray-300 border-gray-500/60'
-                        } disabled:opacity-60`}
-                      >
-                        {togglingId === product.id
-                          ? 'Updating…'
-                          : isActive
-                          ? 'Active'
-                          : 'Hidden'}
-                      </button>
-                    </td>
-                    <td className="px-3 py-2 align-top text-right whitespace-nowrap">
+                    <td className="py-3 px-4 text-right">
                       <Link
-                        href={`/admin/products/${product.id}`}
-                        className="text-xs underline text-pink-200 hover:text-pink-100"
+                        href={`/admin/products/${p.id}`}
+                        className="text-pink-200 text-xs hover:text-pink-100 underline"
                       >
-                        Edit details
+                        Edit
                       </Link>
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </main>
   );
 }

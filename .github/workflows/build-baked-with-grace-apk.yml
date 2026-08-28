@@ -6,6 +6,10 @@ on:
     paths:
       - 'android-app/**'
       - '.github/workflows/build-baked-with-grace-apk.yml'
+  pull_request:
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/build-baked-with-grace-apk.yml'
 
 permissions:
   contents: read
